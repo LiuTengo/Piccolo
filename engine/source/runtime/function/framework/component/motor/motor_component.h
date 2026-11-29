@@ -36,24 +36,23 @@ namespace Piccolo
 
         const Vector3& getTargetPosition() const { return m_target_position; }
 
+        float getSpeed() const { return m_speed; }
         float getSpeedRatio() const { return m_move_speed_ratio; }
+        float getVerticalSpeed() const { return m_vertical_move_speed; }
         bool  getIsMoving() const { return m_is_moving; }
+        bool  getIsJumping() const { return m_jumping; }
+        const Vector3& getMoveDirection() const { return m_desired_horizontal_move_direction; }
 
         META(Enable)
         void getOffStuckDead();
 
-        //#beginregion temp motor parameter value
-
-        float speed = 0.f;
-		bool jumping = false;
-
-		//#endregion temp motor parameter value
     private:
         void calculatedDesiredHorizontalMoveSpeed(unsigned int command, float delta_time);
         void calculatedDesiredVerticalMoveSpeed(unsigned int command, float delta_time);
         void calculatedDesiredMoveDirection(unsigned int command, const Quaternion& object_rotation);
         void calculateDesiredDisplacement(float delta_time);
         void calculateTargetPosition(const Vector3&& current_position);
+		void setRotation(const Vector3& move_direction, float delta_time);
 
         META(Enable)
         MotorComponentRes m_motor_res;
@@ -61,6 +60,8 @@ namespace Piccolo
         float m_move_speed_ratio {0.f};
         float m_vertical_move_speed {0.f};
         float m_jump_horizontal_speed_ratio {0.f};
+        float m_speed {0.f};
+        bool  m_jumping {false};
 
         Vector3 m_desired_displacement;
         Vector3 m_desired_horizontal_move_direction;

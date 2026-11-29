@@ -140,7 +140,8 @@
               "$typeName": "BasicClip"
             }
           ]
-        }
+        },
+        "lua_script": "asset/objects/character/player/components/animation/player.animation_parameters.lua"
       },
       "$typeName": "AnimationComponent"
     },

@@ -9,7 +9,9 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace Piccolo
@@ -42,6 +44,54 @@ namespace Piccolo
             }
             return "Unknown";
         }
+
+        const char* luaTypeToString(sol::type type)
+        {
+            switch (type)
+            {
+                case sol::type::none:
+                    return "none";
+                case sol::type::lua_nil:
+                    return "nil";
+                case sol::type::string:
+                    return "string";
+                case sol::type::number:
+                    return "number";
+                case sol::type::thread:
+                    return "thread";
+                case sol::type::boolean:
+                    return "boolean";
+                case sol::type::function:
+                    return "function";
+                case sol::type::userdata:
+                    return "userdata";
+                case sol::type::lightuserdata:
+                    return "lightuserdata";
+                case sol::type::table:
+                    return "table";
+                case sol::type::poly:
+                    return "poly";
+                default:
+                    return "unknown";
+            }
+        }
+
+        std::string luaObjectToString(const sol::object& value)
+        {
+            switch (value.get_type())
+            {
+                case sol::type::string:
+                    return value.as<std::string>();
+                case sol::type::number:
+                    return std::to_string(value.as<double>());
+                case sol::type::boolean:
+                    return value.as<bool>() ? "true" : "false";
+                case sol::type::lua_nil:
+                    return "nil";
+                default:
+                    return std::string("<") + luaTypeToString(value.get_type()) + ">";
+            }
+        }
     } // namespace
 
     void AnimationComponent::postLoadResource(std::weak_ptr<GObject> parent_object)
@@ -58,7 +108,14 @@ namespace Piccolo
             {
                 LOG_ERROR("Animation FSM could not be initialized.");
             }
+            initializeFSMParameters();
         }
+
+        // Æô¶¯ Lua »·¾³
+        m_lua_state.open_libraries(sol::lib::base, sol::lib::math);
+        m_lua_state["GameObject"] = m_parent_object;
+        bindLuaMotionApi();
+        loadLuaParameterScript();
     }
 
     bool AnimationComponent::loadAnimationFSM()
@@ -103,6 +160,220 @@ namespace Piccolo
                  fsm_file_path.generic_string(),
                  m_animation_fsm_json["states"].array_items().size());
         return true;
+    }
+
+    void AnimationComponent::initializeFSMParameters()
+    {
+        for (const json11::Json& parameter : m_animation_fsm_json["parameters"].array_items())
+        {
+            const std::string   parameter_name = parameter["name"].string_value();
+            const std::string   parameter_type = parameter["type"].string_value();
+            const json11::Json& default_value  = parameter["default_value"];
+
+            if (!parameter_name.empty() && !default_value.is_null())
+            {
+                m_signal[parameter_name] = default_value;
+            }
+            else if (!parameter_name.empty() && parameter_type == "Bool")
+            {
+                m_signal[parameter_name] = false;
+            }
+            else if (!parameter_name.empty())
+            {
+                m_signal[parameter_name] = 0.0;
+            }
+        }
+    }
+
+    bool AnimationComponent::loadLuaParameterScript()
+    {
+        if (m_lua_script.empty())
+        {
+            LOG_ERROR("Animation Lua script path is empty.");
+            return false;
+        }
+
+        LOG_INFO("Animation Lua script configured path: {}", m_lua_script);
+
+        const std::filesystem::path script_path =
+            g_runtime_global_context.m_asset_manager->getFullPath(m_lua_script);
+        LOG_INFO("Animation Lua script full path: {}", script_path.generic_string());
+        std::ifstream script_file(script_path);
+        if (!script_file.is_open())
+        {
+            LOG_ERROR("Open animation Lua script failed: {}", script_path.generic_string());
+            return false;
+        }
+
+        std::stringstream buffer;
+        buffer << script_file.rdbuf();
+
+        sol::protected_function_result script_result = m_lua_state.script(buffer.str());
+        if (!script_result.valid())
+        {
+            sol::error error = script_result;
+            LOG_ERROR("Load animation Lua script failed: {}", error.what());
+            return false;
+        }
+
+        sol::object update_function = m_lua_state["update"];
+        if (update_function.get_type() != sol::type::function)
+        {
+            LOG_ERROR("Animation Lua script must define a global update function, actual type: {}",
+                      luaTypeToString(update_function.get_type()));
+            return false;
+        }
+
+        m_lua_update_func = update_function.as<sol::protected_function>();
+        LOG_INFO("Animation Lua loaded: {}", script_path.generic_string());
+        return true;
+    }
+
+    void AnimationComponent::bindLuaMotionApi()
+    {
+        m_lua_state.set_function("get_motion_speed", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr ? motor->getSpeed() : 0.0f;
+        });
+        m_lua_state.set_function("get_motion_speed_ratio", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr ? motor->getSpeedRatio() : 0.0f;
+        });
+        m_lua_state.set_function("get_motion_vertical_speed", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr ? motor->getVerticalSpeed() : 0.0f;
+        });
+        m_lua_state.set_function("is_moving", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr && motor->getIsMoving();
+        });
+        m_lua_state.set_function("is_jumping", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr && motor->getIsJumping();
+        });
+        m_lua_state.set_function("get_move_direction_x", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr ? motor->getMoveDirection().x : 0.0f;
+        });
+        m_lua_state.set_function("get_move_direction_y", [this]() {
+            const MotorComponent* motor = getMotorComponent();
+            return motor != nullptr ? motor->getMoveDirection().y : 0.0f;
+        });
+    }
+
+    MotorComponent* AnimationComponent::getMotorComponent() const
+    {
+        std::shared_ptr<GObject> parent_object = m_parent_object.lock();
+        if (parent_object == nullptr)
+            return nullptr;
+        return parent_object->tryGetComponent<MotorComponent>("MotorComponent");
+    }
+
+    const json11::Json* AnimationComponent::findAnimationParameterDefinition(
+        const std::string& parameter_name) const
+    {
+        for (const json11::Json& parameter : m_animation_fsm_json["parameters"].array_items())
+        {
+            if (parameter["name"].string_value() == parameter_name)
+                return &parameter;
+        }
+        return nullptr;
+    }
+
+    bool AnimationComponent::applyLuaParameterTable(const sol::table& values, bool log_values)
+    {
+        json11::Json::object validated_values;
+        bool                  all_values_valid = true;
+
+        for (const auto& entry : values)
+        {
+            const sol::object key   = entry.first;
+            const sol::object value = entry.second;
+
+            if (log_values)
+            {
+                LOG_INFO("Animation Lua table entry: key_type={}, key={}, value_type={}, value={}",
+                         luaTypeToString(key.get_type()),
+                         luaObjectToString(key),
+                         luaTypeToString(value.get_type()),
+                         luaObjectToString(value));
+            }
+
+            if (key.get_type() != sol::type::string)
+            {
+                LOG_ERROR("Animation Lua parameter keys must be strings.");
+                all_values_valid = false;
+                continue;
+            }
+
+            const std::string   parameter_name = key.as<std::string>();
+            const json11::Json* parameter      = findAnimationParameterDefinition(parameter_name);
+            if (parameter == nullptr)
+            {
+                LOG_ERROR("Unknown animation parameter returned by Lua: {}", parameter_name);
+                all_values_valid = false;
+                continue;
+            }
+
+            const std::string parameter_type = (*parameter)["type"].string_value();
+            if (parameter_type == "Bool")
+            {
+                if (value.get_type() != sol::type::boolean)
+                {
+                    LOG_ERROR("Animation Lua parameter '{}' must be a bool.", parameter_name);
+                    all_values_valid = false;
+                    continue;
+                }
+                validated_values[parameter_name] = value.as<bool>();
+            }
+            else if (parameter_type == "Float" || parameter_type == "Int")
+            {
+                if (value.get_type() != sol::type::number)
+                {
+                    LOG_ERROR("Animation Lua parameter '{}' must be a number.", parameter_name);
+                    all_values_valid = false;
+                    continue;
+                }
+
+                const double number = value.as<double>();
+                if (!std::isfinite(number))
+                {
+                    LOG_ERROR("Animation Lua parameter '{}' must be finite.", parameter_name);
+                    all_values_valid = false;
+                    continue;
+                }
+
+                if (parameter_type == "Int" &&
+                    (number != std::trunc(number) ||
+                     number < static_cast<double>(std::numeric_limits<int>::min()) ||
+                     number > static_cast<double>(std::numeric_limits<int>::max())))
+                {
+                    LOG_ERROR("Animation Lua parameter '{}' must be an integer.", parameter_name);
+                    all_values_valid = false;
+                    continue;
+                }
+                validated_values[parameter_name] = number;
+            }
+            else
+            {
+                LOG_ERROR("Animation parameter '{}' has unsupported type '{}'.",
+                          parameter_name,
+                          parameter_type);
+                all_values_valid = false;
+            }
+        }
+
+        for (const auto& value : validated_values)
+        {
+            m_signal[value.first] = value.second;
+            if (log_values)
+            {
+                LOG_INFO("Animation FSM parameter updated: {} = {}",
+                         value.first,
+                         jsonToString(value.second));
+            }
+        }
+        return all_values_valid;
     }
 
     AnimationPose AnimationComponent::blend1D(float desired_ratio, BlendSpace1D* blend_state)
@@ -353,6 +624,46 @@ namespace Piccolo
 
     void AnimationComponent::parameter_update(float delta_tick)
     {
+        if (!m_lua_update_func.valid())
+        {
+            if (m_lua_debug_log_frames_remaining > 0)
+            {
+                LOG_ERROR("Animation Lua update function is not valid.");
+                m_lua_debug_log_frames_remaining = 0;
+            }
+            return;
+        }
+
+        m_lua_state["delta_time"] = delta_tick;
+        sol::protected_function_result result = m_lua_update_func(delta_tick);
+        const bool                      log_values = m_lua_debug_log_frames_remaining > 0;
+        if (!result.valid())
+        {
+            sol::error error = result;
+            LOG_ERROR("Animation Lua update failed: {}", error.what());
+            if (log_values)
+                --m_lua_debug_log_frames_remaining;
+            return;
+        }
+
+        if (log_values)
+        {
+            LOG_INFO("Animation Lua result: return_count={}, first_type={}",
+                     result.return_count(),
+                     luaTypeToString(result.get_type()));
+        }
+
+        if (result.return_count() != 1 || result.get_type() != sol::type::table)
+        {
+            LOG_ERROR("Animation Lua update must return exactly one table.");
+            if (log_values)
+                --m_lua_debug_log_frames_remaining;
+            return;
+        }
+
+        applyLuaParameterTable(result.get<sol::table>(), log_values);
+        if (log_values)
+            --m_lua_debug_log_frames_remaining;
     }
 
     const AnimationResult& AnimationComponent::getResult() const { return m_animation_result; }

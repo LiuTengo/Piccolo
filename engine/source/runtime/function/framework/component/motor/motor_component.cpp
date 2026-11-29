@@ -4,7 +4,6 @@
 
 #include "runtime/function/character/character.h"
 #include "runtime/function/controller/character_controller.h"
-#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/camera/camera_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
@@ -68,7 +67,6 @@ namespace Piccolo
         TransformComponent* transform_component =
             m_parent_object.lock()->tryGetComponent<TransformComponent>("TransformComponent");
 
-        Radian turn_angle_yaw = g_runtime_global_context.m_input_system->m_cursor_delta_yaw;
 
         unsigned int command = g_runtime_global_context.m_input_system->getGameCommand();
 
@@ -77,25 +75,21 @@ namespace Piccolo
 
         calculatedDesiredHorizontalMoveSpeed(command, delta_time);
         calculatedDesiredVerticalMoveSpeed(command, delta_time);
-        calculatedDesiredMoveDirection(command, transform_component->getRotation());
+        calculatedDesiredMoveDirection(command, current_character->getRotation());
         calculateDesiredDisplacement(delta_time);
         calculateTargetPosition(transform_component->getPosition());
 
         const Vector3 current_position = transform_component->getPosition();
         const Vector3 next_position = m_target_position;
 
-        speed = next_position.distance(current_position) / delta_time;
+        m_speed = next_position.distance(current_position) / delta_time;
         transform_component->setPosition(next_position);
-        
-        jumping = m_jump_state != JumpState::idle;
 
-        AnimationComponent* animation_component =
-            m_parent_object.lock()->tryGetComponent<AnimationComponent>("AnimationComponent");
-        if (animation_component != nullptr)
-        {
-            animation_component->updateSignal("speed", speed);
-            animation_component->updateSignal("jumping", jumping);
-        }
+		const Vector3 move_direction
+        (next_position.x - current_position.x,next_position.y - current_position.y,0);
+        setRotation(move_direction,delta_time);
+
+        m_jumping = m_jump_state != JumpState::idle;
     }
 
     void MotorComponent::calculatedDesiredHorizontalMoveSpeed(unsigned int command, float delta_time)
@@ -171,12 +165,12 @@ namespace Piccolo
         }
     }
 
-    void MotorComponent::calculatedDesiredMoveDirection(unsigned int command, const Quaternion& object_rotation)
+    void MotorComponent::calculatedDesiredMoveDirection(unsigned int command, const Quaternion& character_rotation)
     {
         if (m_jump_state == JumpState::idle)
         {
-            Vector3 forward_dir = object_rotation * Vector3::NEGATIVE_UNIT_Y;
-            Vector3 left_dir    = object_rotation * Vector3::UNIT_X;
+            Vector3 forward_dir = character_rotation * Vector3::NEGATIVE_UNIT_Y;
+            Vector3 left_dir    = character_rotation * Vector3::UNIT_X;
 
             if (command > 0)
             {
@@ -240,6 +234,24 @@ namespace Piccolo
 
         m_is_moving       = (final_position - current_position).squaredLength() > 0.f;
         m_target_position = final_position;
+    }
+
+    void MotorComponent::setRotation(const Vector3& move_direction, float delta_time) {
+        if (move_direction.squaredLength() < 1e-6f || delta_time <= 0.0f) {
+            return;
+        }
+
+        TransformComponent* transform_component = m_parent_object.lock()->tryGetComponent<TransformComponent>("TransformComponent");
+
+        if (!transform_component) {
+            return;
+        }
+
+		const Quaternion current_rotation = transform_component->getRotation();
+		const Quaternion target_rotation = Quaternion::getQuaternionFromDirection(move_direction, Vector3::UNIT_Z);
+        const float rotation_weight = Math::clamp(delta_time*12.0f,0.0f,1.0f);
+
+		transform_component->setRotation(Quaternion::sLerp(rotation_weight, current_rotation, target_rotation, true));
     }
 
     void MotorComponent::getOffStuckDead()

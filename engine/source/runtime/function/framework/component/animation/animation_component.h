@@ -6,6 +6,7 @@
 #include "runtime/resource/res_type/components/animation.h"
 #include "runtime/function/animation/animation_FSM.h"
 #include "json11.hpp"
+#include "sol/sol.hpp"
 
 #include <string>
 #include <utility>
@@ -13,6 +14,8 @@
 
 namespace Piccolo
 {
+    class MotorComponent;
+
     struct AnimationConditionDebugInfo
     {
         std::string m_parameter_name;
@@ -83,6 +86,12 @@ namespace Piccolo
 
     protected:
         bool loadAnimationFSM();
+        void initializeFSMParameters();
+        bool loadLuaParameterScript();
+        void bindLuaMotionApi();
+        MotorComponent* getMotorComponent() const;
+        const json11::Json* findAnimationParameterDefinition(const std::string& parameter_name) const;
+        bool applyLuaParameterTable(const sol::table& values, bool log_values);
 
         META(Enable)
         AnimationComponentRes m_animation_res;
@@ -101,5 +110,12 @@ namespace Piccolo
         bool                  m_debug_crossfade_active {false};
         uint16_t              m_debug_crossfade_source_state_id {0};
         uint16_t              m_debug_crossfade_target_state_id {0};
+    // Lua environment
+    protected:
+		sol::state m_lua_state;
+		sol::protected_function m_lua_update_func;
+        int m_lua_debug_log_frames_remaining {10};
+        META(Enable)
+		std::string m_lua_script;
     };
 } // namespace Piccolo

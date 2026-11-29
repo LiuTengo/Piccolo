@@ -52,13 +52,13 @@ namespace Piccolo
             }
         }
 
-        TransformComponent* transform_component = m_character_object->tryGetComponent(TransformComponent);
+        //TransformComponent* transform_component = m_character_object->tryGetComponent(TransformComponent);
 
-        if (m_rotation_dirty)
-        {
-            transform_component->setRotation(m_rotation_buffer);
-            m_rotation_dirty = false;
-        }
+        //if (m_rotation_dirty)
+        //{
+        //    transform_component->setRotation(m_rotation_buffer);
+        //    m_rotation_dirty = false;
+        //}
 
         const MotorComponent* motor_component = m_character_object->tryGetComponentConst(MotorComponent);
         if (motor_component == nullptr)
@@ -66,12 +66,12 @@ namespace Piccolo
             return;
         }
 
-        if (motor_component->getIsMoving())
-        {
-            m_rotation_buffer = m_rotation;
-            transform_component->setRotation(m_rotation_buffer);
-            m_rotation_dirty = true;
-        }
+        //if (motor_component->getIsMoving())
+        //{
+        //    m_rotation_buffer = m_rotation;
+        //    transform_component->setRotation(m_rotation_buffer);
+        //    m_rotation_dirty = true;
+        //}
 
         const Vector3& new_position = motor_component->getTargetPosition();
 
