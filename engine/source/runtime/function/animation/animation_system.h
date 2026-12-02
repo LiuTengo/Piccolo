@@ -15,18 +15,22 @@ namespace Piccolo
     class AnimationManager
     {
     private:
-        static std::map<std::string, std::shared_ptr<SkeletonData>>  m_skeleton_definition_cache;
-        static std::map<std::string, std::shared_ptr<AnimationClip>> m_animation_data_cache;
-        static std::map<std::string, std::shared_ptr<AnimSkelMap>>   m_animation_skeleton_map_cache;
-        static std::map<std::string, std::shared_ptr<BoneBlendMask>> m_skeleton_mask_cache;
+        static std::map<std::string, std::shared_ptr<SkeletonData>>    m_skeleton_definition_cache;
+        static std::map<std::string, std::shared_ptr<AnimationAsset>>  m_animation_asset_cache;
+        static std::map<std::string, std::shared_ptr<AnimationClip>>   m_animation_data_cache;
+        static std::map<std::string, std::shared_ptr<AnimSkelMap>>     m_animation_skeleton_map_cache;
+        static std::map<std::string, std::shared_ptr<BoneBlendMask>>   m_skeleton_mask_cache;
+        static std::map<std::string, std::shared_ptr<ClipBase>>        m_motion_asset_cache;
 
     public:
-        static std::shared_ptr<SkeletonData>  tryLoadSkeleton(std::string file_path);
-        static std::shared_ptr<AnimationClip> tryLoadAnimation(std::string file_path);
-        static std::shared_ptr<AnimSkelMap>   tryLoadAnimationSkeletonMap(std::string file_path);
-        static std::shared_ptr<BoneBlendMask> tryLoadSkeletonMask(std::string file_path);
-        static ClipData                       getClipData(const BasicClip& basic_clip);
-        static BlendStateWithClipData         getBlendStateWithClipData(const BlendState& blend_state);
+        static std::shared_ptr<SkeletonData>    tryLoadSkeleton(std::string file_path);
+        static std::shared_ptr<AnimationAsset>  tryLoadAnimationAsset(std::string file_path);
+        static std::shared_ptr<AnimationClip>   tryLoadAnimation(std::string file_path);
+        static std::shared_ptr<AnimSkelMap>     tryLoadAnimationSkeletonMap(std::string file_path);
+        static std::shared_ptr<BoneBlendMask>   tryLoadSkeletonMask(std::string file_path);
+        static std::shared_ptr<ClipBase>        tryLoadMotionAsset(const std::string& file_path);
+        static ClipData                         getClipData(const BasicClip& basic_clip);
+        static BlendStateWithClipData           getBlendStateWithClipData(const BlendState& blend_state);
 
         AnimationManager() = default;
     };

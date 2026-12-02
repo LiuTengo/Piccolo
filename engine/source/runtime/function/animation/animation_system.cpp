@@ -4,13 +4,47 @@
 
 #include "runtime/function/animation/animation_loader.h"
 #include "runtime/function/animation/skeleton.h"
+#include "runtime/function/animation/utilities.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+
+#include <filesystem>
 
 namespace Piccolo
 {
-    std::map<std::string, std::shared_ptr<SkeletonData>>  AnimationManager::m_skeleton_definition_cache;
-    std::map<std::string, std::shared_ptr<AnimationClip>> AnimationManager::m_animation_data_cache;
-    std::map<std::string, std::shared_ptr<AnimSkelMap>>   AnimationManager::m_animation_skeleton_map_cache;
-    std::map<std::string, std::shared_ptr<BoneBlendMask>> AnimationManager::m_skeleton_mask_cache;
+    namespace
+    {
+        constexpr float kAnimationFrameRate = 30.0f;
+
+        bool hasSuffix(const std::string& value, const std::string& suffix)
+        {
+            return value.size() >= suffix.size() &&
+                   value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+        }
+
+        std::string normalizeSkeletonAssetPath(const std::string& file_path)
+        {
+            const std::filesystem::path path(file_path);
+            if (path.is_absolute())
+            {
+                return path.generic_string();
+            }
+
+            const std::string generic_path = path.generic_string();
+            if (generic_path.rfind("asset/", 0) == 0)
+            {
+                return generic_path;
+            }
+            return (std::filesystem::path("asset") / path).generic_string();
+        }
+    } // namespace
+
+    std::map<std::string, std::shared_ptr<SkeletonData>>    AnimationManager::m_skeleton_definition_cache;
+    std::map<std::string, std::shared_ptr<AnimationAsset>>  AnimationManager::m_animation_asset_cache;
+    std::map<std::string, std::shared_ptr<AnimationClip>>   AnimationManager::m_animation_data_cache;
+    std::map<std::string, std::shared_ptr<AnimSkelMap>>     AnimationManager::m_animation_skeleton_map_cache;
+    std::map<std::string, std::shared_ptr<BoneBlendMask>>   AnimationManager::m_skeleton_mask_cache;
+    std::map<std::string, std::shared_ptr<ClipBase>>        AnimationManager::m_motion_asset_cache;
 
     std::shared_ptr<SkeletonData> AnimationManager::tryLoadSkeleton(std::string file_path)
     {
@@ -29,21 +63,72 @@ namespace Piccolo
         return res;
     }
 
+    std::shared_ptr<AnimationAsset> AnimationManager::tryLoadAnimationAsset(std::string file_path)
+    {
+        auto found = m_animation_asset_cache.find(file_path);
+        if (found != m_animation_asset_cache.end())
+        {
+            return found->second;
+        }
+
+        AnimationLoader                       loader;
+        std::shared_ptr<AnimationAsset>       res = loader.loadAnimationAsset(file_path);
+        m_animation_asset_cache.emplace(file_path, res);
+        return res;
+    }
+
     std::shared_ptr<AnimationClip> AnimationManager::tryLoadAnimation(std::string file_path)
     {
-        std::shared_ptr<AnimationClip> res;
-        AnimationLoader                loader;
-        auto                           found = m_animation_data_cache.find(file_path);
-        if (found == m_animation_data_cache.end())
+        auto found = m_animation_data_cache.find(file_path);
+        if (found != m_animation_data_cache.end())
         {
-            res = loader.loadAnimationClipData(file_path);
-            m_animation_data_cache.emplace(file_path, res);
+            return found->second;
+        }
+
+        const std::shared_ptr<AnimationAsset> animation_asset = tryLoadAnimationAsset(file_path);
+        std::shared_ptr<AnimationClip>        res;
+        if (animation_asset)
+        {
+            res = std::make_shared<AnimationClip>(animation_asset->clip_data);
+        }
+        m_animation_data_cache.emplace(file_path, res);
+        return res;
+    }
+
+    std::shared_ptr<ClipBase> AnimationManager::tryLoadMotionAsset(const std::string& file_path)
+    {
+        auto found = m_motion_asset_cache.find(file_path);
+        if (found != m_motion_asset_cache.end())
+        {
+            return found->second;
+        }
+
+        std::shared_ptr<ClipBase> motion;
+        if (hasSuffix(file_path, ".animation_clip.json"))
+        {
+            const std::shared_ptr<AnimationAsset> animation_asset = tryLoadAnimationAsset(file_path);
+            if (animation_asset && animation_asset->clip_data.total_frame > 0)
+            {
+                auto basic_clip                = std::make_shared<BasicClip>();
+                basic_clip->m_name             = std::filesystem::path(file_path).filename().generic_string();
+                basic_clip->m_clip_file_path   = file_path;
+                basic_clip->m_clip_file_length =
+                    static_cast<float>(animation_asset->clip_data.total_frame) / kAnimationFrameRate;
+                basic_clip->m_anim_skel_map_path.clear();
+                motion = basic_clip;
+            }
         }
         else
         {
-            res = found->second;
+            Reflection::ReflectionPtr<ClipBase> motion_ptr;
+            if (g_runtime_global_context.m_asset_manager->loadAsset(file_path, motion_ptr) && motion_ptr)
+            {
+                motion = std::shared_ptr<ClipBase>(motion_ptr.getPtr(), [](ClipBase* clip) { delete clip; });
+            }
         }
-        return res;
+
+        m_motion_asset_cache.emplace(file_path, motion);
+        return motion;
     }
 
     std::shared_ptr<AnimSkelMap> AnimationManager::tryLoadAnimationSkeletonMap(std::string file_path)
@@ -79,13 +164,46 @@ namespace Piccolo
         }
         return res;
     }
-    ClipData AnimationManager::getClipData(const BasicClip& basic_clip) {
-        tryLoadAnimation(basic_clip.m_clip_file_path);
-        tryLoadAnimationSkeletonMap(basic_clip.m_anim_skel_map_path);
+    ClipData AnimationManager::getClipData(const BasicClip& basic_clip)
+    {
+        const std::shared_ptr<AnimationClip> animation_clip = tryLoadAnimation(basic_clip.m_clip_file_path);
+        if (!animation_clip)
+        {
+            return {};
+        }
 
         ClipData clip_data;
-        clip_data.m_clip= *m_animation_data_cache[basic_clip.m_clip_file_path];
-        clip_data.m_anim_skel_map = *m_animation_skeleton_map_cache[basic_clip.m_anim_skel_map_path];
+        clip_data.m_clip = *animation_clip;
+
+        if (!basic_clip.m_anim_skel_map_path.empty())
+        {
+            const std::shared_ptr<AnimSkelMap> anim_skel_map =
+                tryLoadAnimationSkeletonMap(basic_clip.m_anim_skel_map_path);
+            if (anim_skel_map)
+            {
+                clip_data.m_anim_skel_map = *anim_skel_map;
+            }
+            return clip_data;
+        }
+
+        const std::shared_ptr<AnimationAsset> animation_asset =
+            tryLoadAnimationAsset(basic_clip.m_clip_file_path);
+        if (!animation_asset)
+        {
+            return clip_data;
+        }
+
+        const std::shared_ptr<SkeletonData> skeleton =
+            tryLoadSkeleton(normalizeSkeletonAssetPath(animation_asset->skeleton_file_path));
+        if (!skeleton)
+        {
+            return clip_data;
+        }
+
+        for (const std::string& node_name : animation_asset->node_map.convert)
+        {
+            clip_data.m_anim_skel_map.convert.push_back(find_index_by_name(*skeleton, node_name));
+        }
         return clip_data;
     }
 

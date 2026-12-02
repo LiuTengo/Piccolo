@@ -621,7 +621,7 @@ namespace Piccolo
 
         ImGui::Text("Object: %s", animation_object->getName().c_str());
         ImGui::Text("State: %s", debug_info.m_state_name.c_str());
-        ImGui::Text("Clip: %s", debug_info.m_clip_name.c_str());
+        ImGui::Text("Clip Path: %s", debug_info.m_clip_path.c_str());
         ImGui::Text("State ID: %u  Loop: %s",
                     static_cast<unsigned int>(debug_info.m_state_id),
                     debug_info.m_loop ? "true" : "false");
@@ -950,6 +950,15 @@ namespace Piccolo
             if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             {
                 onFileContentItemClicked(node);
+            }
+            if (ImGui::BeginDragDropSource())
+            {
+                const std::string& asset_path = node->m_file_path;
+                ImGui::SetDragDropPayload(kEditorAssetPathDragPayload,
+                                          asset_path.c_str(),
+                                          asset_path.size() + 1);
+                ImGui::TextUnformatted(node->m_file_name.c_str());
+                ImGui::EndDragDropSource();
             }
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(100.0f);

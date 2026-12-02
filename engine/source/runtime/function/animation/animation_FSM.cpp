@@ -38,7 +38,7 @@ namespace Piccolo
 
            n.state_id = nodes[i]["state_id"].int_value();
            n.state_name = nodes[i]["state_name"].string_value();
-           n.clip_name = nodes[i]["clip_name"].string_value();
+           n.clip_path = nodes[i]["clip_path"].string_value();
            n.loop = nodes[i]["loop"].bool_value();
            auto& node_trans = nodes[i]["transitions"].array_items(); 
 		   n.transitions.resize(node_trans.size());
@@ -219,25 +219,13 @@ namespace Piccolo
         return false;
     }
 
-    Reflection::ReflectionPtr<ClipBase> AnimationFSM::getCurrentClipBase(const AnimationComponentRes& animation_res) const
-    {
-        const auto& cur_node = getCurrentNode();
-        for (auto clip : animation_res.m_clips) {
-            if (cur_node.clip_name == clip->m_name)
-            {
-                return clip;
-            }
-        }
-        return Reflection::ReflectionPtr<ClipBase>();
-    }
-
-    std::string AnimationFSM::getCurrentClipBaseName() const
+    std::string AnimationFSM::getCurrentClipPath() const
     {
         if (!hasValidState())
         {
             return {};
         }
-        return getCurrentNode().clip_name;
+        return getCurrentNode().clip_path;
         //switch (m_state)
         //{
         //    case States::_idle:

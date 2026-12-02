@@ -3,6 +3,7 @@
 #include "runtime/core/base/macro.h"
 #include "runtime/function/animation/animation_fsm_validation.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <imgui_internal.h>
 #include <map>
 #include <sstream>
 #include <utility>
@@ -67,6 +69,88 @@ namespace Piccolo
         std::string getFileName(const std::string& file_path)
         {
             return std::filesystem::path(file_path).filename().generic_string();
+        }
+
+        bool hasPathSuffix(const std::string& file_path, const std::string& suffix)
+        {
+            return file_path.size() >= suffix.size() &&
+                   file_path.compare(file_path.size() - suffix.size(), suffix.size(), suffix) == 0;
+        }
+
+        bool isAnimationMotionAssetPath(const std::string& file_path)
+        {
+            return hasPathSuffix(file_path, ".animation_clip.json") ||
+                   hasPathSuffix(file_path, ".animation_motion.json");
+        }
+
+        std::string toProjectAssetPath(const std::string& file_path)
+        {
+            const std::filesystem::path input_path(file_path);
+            if (!input_path.is_absolute())
+            {
+                const std::string generic_path = input_path.generic_string();
+                if (generic_path.rfind("asset/", 0) == 0)
+                {
+                    return generic_path;
+                }
+                if (generic_path.rfind("objects/", 0) == 0)
+                {
+                    return (std::filesystem::path("asset") / input_path).generic_string();
+                }
+                return generic_path;
+            }
+
+            const std::filesystem::path root_folder =
+                g_runtime_global_context.m_config_manager->getRootFolder();
+            std::error_code relative_error;
+            const std::filesystem::path relative_path =
+                std::filesystem::relative(input_path, root_folder, relative_error);
+            if (!relative_error && !relative_path.empty())
+            {
+                return relative_path.lexically_normal().generic_string();
+            }
+
+            const std::filesystem::path asset_folder =
+                g_runtime_global_context.m_config_manager->getAssetFolder();
+            const std::filesystem::path asset_relative =
+                std::filesystem::relative(input_path, asset_folder, relative_error);
+            if (!relative_error && !asset_relative.empty())
+            {
+                return (std::filesystem::path("asset") / asset_relative).lexically_normal().generic_string();
+            }
+            return input_path.lexically_normal().generic_string();
+        }
+
+        bool acceptMotionAssetPayload(std::string& clip_path)
+        {
+            const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kEditorAssetPathDragPayload);
+            if (payload == nullptr || payload->Data == nullptr)
+            {
+                return false;
+            }
+
+            const std::string dropped_path =
+                toProjectAssetPath(std::string(static_cast<const char*>(payload->Data)));
+            if (!isAnimationMotionAssetPath(dropped_path))
+            {
+                return false;
+            }
+
+            clip_path = dropped_path;
+            return true;
+        }
+
+        bool drawCustomMotionAssetDropTarget(const ImRect& rect,
+                                             ImGuiID       target_id,
+                                             std::string&  clip_path)
+        {
+            if (!ImGui::BeginDragDropTargetCustom(rect, target_id))
+            {
+                return false;
+            }
+            const bool changed = acceptMotionAssetPayload(clip_path);
+            ImGui::EndDragDropTarget();
+            return changed;
         }
 
         bool writeJsonFile(const std::filesystem::path& file_path,
@@ -557,7 +641,7 @@ namespace Piccolo
 
         for (int state_index = 0; state_index < static_cast<int>(m_states.size()); ++state_index)
         {
-            const AnimationFSMEditorState& state = m_states[state_index];
+            AnimationFSMEditorState& state = m_states[state_index];
             const ImVec2 center = getStateCenter(canvas_origin, canvas_size, state_index);
             const ImVec2 min {center.x - kNodeHalfWidth * m_zoom, center.y - kNodeHalfHeight * m_zoom};
             const ImVec2 max {center.x + kNodeHalfWidth * m_zoom, center.y + kNodeHalfHeight * m_zoom};
@@ -591,12 +675,20 @@ namespace Piccolo
                                font_size * 0.8f,
                                ImVec2(min.x + 10.0f * m_zoom, center.y + 2.0f * m_zoom),
                                IM_COL32(195, 200, 210, 255),
-                               state.m_clip_name.c_str());
+                               getFileName(state.m_clip_path).c_str());
             draw_list->AddText(ImGui::GetFont(),
                                font_size * 0.72f,
                                ImVec2(min.x + 10.0f * m_zoom, center.y + 22.0f * m_zoom),
                                IM_COL32(150, 155, 165, 255),
                                state.m_loop ? "Loop" : "Once");
+
+            ImGui::PushID(state.m_state_id);
+            if (drawCustomMotionAssetDropTarget(
+                    ImRect(min, max), ImGui::GetID("##StateMotionAssetTarget"), state.m_clip_path))
+            {
+                markDirty();
+            }
+            ImGui::PopID();
         }
 
         if (m_linking_transition)
@@ -714,8 +806,22 @@ namespace Piccolo
 
             if (inputTextString("Name", state.m_state_name))
                 markDirty();
-            if (inputTextString("Clip", state.m_clip_name))
+            if (inputTextString("Motion Asset", state.m_clip_path))
                 markDirty();
+
+            ImGui::TextDisabled("Drag an .animation_clip.json or .animation_motion.json asset here.");
+            ImGui::Button("Drop Motion Asset Here", ImVec2(-1.0f, 36.0f));
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (acceptMotionAssetPayload(state.m_clip_path))
+                {
+                    markDirty();
+                }
+                ImGui::EndDragDropTarget();
+            }
+            ImGui::TextWrapped("%s",
+                               state.m_clip_path.empty() ? "<No motion asset>"
+                                                         : state.m_clip_path.c_str());
             if (ImGui::Checkbox("Loop", &state.m_loop))
                 markDirty();
 
@@ -870,7 +976,7 @@ namespace Piccolo
             AnimationFSMEditorState state;
             state.m_state_id   = state_json["state_id"].int_value();
             state.m_state_name = state_json["state_name"].string_value();
-            state.m_clip_name  = state_json["clip_name"].string_value();
+            state.m_clip_path  = state_json["clip_path"].string_value();
             state.m_loop       = state_json["loop"].bool_value();
             state.m_editor_x   = static_cast<float>(80.0 + (state_index % 4) * 250.0);
             state.m_editor_y   = static_cast<float>(80.0 + (state_index / 4) * 180.0);
@@ -947,7 +1053,7 @@ namespace Piccolo
             json11::Json::object state_json;
             state_json["state_id"]   = state.m_state_id;
             state_json["state_name"] = state.m_state_name;
-            state_json["clip_name"]  = state.m_clip_name;
+            state_json["clip_path"]  = state.m_clip_path;
             state_json["loop"]       = state.m_loop;
 
             json11::Json::object position_json;
@@ -983,7 +1089,7 @@ namespace Piccolo
         }
 
         json11::Json::object root;
-        root["version"]          = 1;
+        root["version"]          = 2;
         root["initial_state_id"] = m_initial_state_id;
         root["parameters"]       = parameter_array;
         root["states"]           = state_array;
@@ -1057,6 +1163,32 @@ namespace Piccolo
     {
         const json11::Json root = buildDocumentJson();
         m_validation_errors     = validateAnimationFSMJson(root).m_errors;
+
+        for (const AnimationFSMEditorState& state : m_states)
+        {
+            if (state.m_clip_path.empty())
+            {
+                continue;
+            }
+            if (!isAnimationMotionAssetPath(state.m_clip_path))
+            {
+                m_validation_errors.push_back("State '" + state.m_state_name +
+                                              "' references an unsupported motion asset type: " +
+                                              state.m_clip_path);
+                continue;
+            }
+
+            std::error_code file_error;
+            const std::filesystem::path full_path =
+                g_runtime_global_context.m_asset_manager->getFullPath(state.m_clip_path);
+            if (!std::filesystem::is_regular_file(full_path, file_error) || file_error)
+            {
+                m_validation_errors.push_back("State '" + state.m_state_name +
+                                              "' motion asset does not exist: " +
+                                              state.m_clip_path);
+            }
+        }
+
         m_has_validation_result = true;
     }
 
@@ -1188,7 +1320,7 @@ namespace Piccolo
         }
         state.m_state_id   = next_state_id;
         state.m_state_name = "NewState_" + std::to_string(state.m_state_id);
-        state.m_clip_name.clear();
+        state.m_clip_path.clear();
         state.m_loop     = true;
         state.m_editor_x = 100.0f + static_cast<float>((state.m_state_id % 4) * 230);
         state.m_editor_y = 120.0f + static_cast<float>((state.m_state_id / 4) * 150);

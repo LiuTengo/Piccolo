@@ -8,7 +8,9 @@
 #include "json11.hpp"
 #include "sol/sol.hpp"
 
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -42,7 +44,7 @@ namespace Piccolo
         bool        m_valid {false};
         uint16_t    m_state_id {0};
         std::string m_state_name;
-        std::string m_clip_name;
+        std::string m_clip_path;
         bool        m_loop {false};
         float       m_playback_ratio {0.0f};
         bool        m_transition_active {false};
@@ -73,7 +75,7 @@ namespace Piccolo
         AnimationPose                   blend(float desired_ratio, BlendState* blend_state);
         AnimationPose                   blend1D(float desired_ratio, BlendSpace1D* blend_state);
 		
-        void evaluateStatePose(Piccolo::Reflection::ReflectionPtr<ClipBase> clip, float ratio, AnimationPose& out_pose);
+        void evaluateStatePose(const std::shared_ptr<ClipBase>& clip, float ratio, AnimationPose& out_pose);
         void crossfade(const AnimationPose& src_pose, const AnimationPose& target_pose, float alpha, AnimationPose& out_pose);
 
         template<typename T>
@@ -92,6 +94,7 @@ namespace Piccolo
         MotorComponent* getMotorComponent() const;
         const json11::Json* findAnimationParameterDefinition(const std::string& parameter_name) const;
         bool applyLuaParameterTable(const sol::table& values, bool log_values);
+        std::shared_ptr<ClipBase> resolveMotionAsset(const std::string& file_path);
 
         META(Enable)
         AnimationComponentRes m_animation_res;
@@ -100,6 +103,7 @@ namespace Piccolo
         AnimationResult       m_animation_result;
         AnimationFSM          m_animation_fsm;
         json11::Json          m_animation_fsm_json;
+        std::unordered_map<std::string, std::shared_ptr<ClipBase>> m_motion_asset_cache;
         json11::Json::object  m_signal;
         float                 m_ratio {0};
         AnimationPose         src_pose; 

@@ -171,9 +171,9 @@ namespace Piccolo
                 addError(result, "Duplicate state name '" + state_name + "'.");
             }
 
-            if (!state["clip_name"].is_string() || state["clip_name"].string_value().empty())
+            if (!state["clip_path"].is_string() || state["clip_path"].string_value().empty())
             {
-                addError(result, "State '" + state_name + "' has an empty clip_name.");
+                addError(result, "State '" + state_name + "' has an empty clip_path.");
             }
 
             if (!state["loop"].is_bool())

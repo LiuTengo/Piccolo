@@ -8,8 +8,6 @@
 #include <vector>
 namespace Piccolo
 {
-    class AnimationComponentRes;
-
     enum class CompareOperator
     {
         Equal,
@@ -73,13 +71,11 @@ namespace Piccolo
 
     struct FSMNode {
         std::string state_name; //暂时不考虑子节点的事，先做一个简单的FSM
-        std::string clip_name;
+        std::string clip_path;
         uint16_t state_id {0};
         bool loop = true;
         std::vector<uint16_t> transitions;
 
-		// Index of the associated clip in the AnimationFSM's clip list
-        int32_t clip_index = -1;
     };
 
     struct FSMUpdateRes {
@@ -104,10 +100,9 @@ namespace Piccolo
         AnimationFSM();
         //deprecated function
         bool        update(const json11::Json::object& signals);
-        std::string getCurrentClipBaseName() const;
+        std::string getCurrentClipPath() const;
 
         bool update_fsm(const json11::Json::object& signals, FSMUpdateRes& res);
-        Reflection::ReflectionPtr<ClipBase> getCurrentClipBase(const AnimationComponentRes& animation_res) const;
         bool hasValidState() const { return !m_nodes.empty() && m_nodes.find(m_current_state_id) != m_nodes.end(); }
 
         const FSMNode& getCurrentNode() const {

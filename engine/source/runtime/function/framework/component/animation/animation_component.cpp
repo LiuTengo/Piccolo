@@ -436,26 +436,49 @@ namespace Piccolo
     }
 
 
-    void AnimationComponent::evaluateStatePose(Piccolo::Reflection::ReflectionPtr<ClipBase> clip, float ratio, AnimationPose& out_pose)
+    void AnimationComponent::evaluateStatePose(const std::shared_ptr<ClipBase>& clip,
+                                                float                           ratio,
+                                                AnimationPose&                  out_pose)
     {
-        //计算当前动画资产的pose
-        if (clip) {
-            if (clip.getTypeName() == "BlendSpace1D")
-            {
-                auto blend_state_1d_pre = static_cast<BlendSpace1D*>(clip);
-                out_pose = blend1D(m_ratio, blend_state_1d_pre);
-            }
-            else if (clip.getTypeName() == "BlendState")
-            {
-                auto blend_state = static_cast<BlendState*>(clip);
-                out_pose = blend(m_ratio, blend_state);
-            }
-            else if (clip.getTypeName() == "BasicClip")
-            {
-                auto basic_clip = static_cast<BasicClip*>(clip);
-                out_pose = animateBasicClip(m_ratio, basic_clip);
-            }
+        if (!clip)
+        {
+            return;
         }
+
+        if (auto* blend_state_1d = dynamic_cast<BlendSpace1D*>(clip.get()))
+        {
+            out_pose = blend1D(ratio, blend_state_1d);
+        }
+        else if (auto* blend_state = dynamic_cast<BlendState*>(clip.get()))
+        {
+            out_pose = blend(ratio, blend_state);
+        }
+        else if (auto* basic_clip = dynamic_cast<BasicClip*>(clip.get()))
+        {
+            out_pose = animateBasicClip(ratio, basic_clip);
+        }
+    }
+
+    std::shared_ptr<ClipBase> AnimationComponent::resolveMotionAsset(const std::string& file_path)
+    {
+        if (file_path.empty())
+        {
+            return {};
+        }
+
+        const auto found = m_motion_asset_cache.find(file_path);
+        if (found != m_motion_asset_cache.end())
+        {
+            return found->second;
+        }
+
+        std::shared_ptr<ClipBase> motion_asset = AnimationManager::tryLoadMotionAsset(file_path);
+        if (!motion_asset)
+        {
+            LOG_ERROR("Animation state motion asset could not be loaded: {}", file_path);
+        }
+        m_motion_asset_cache.emplace(file_path, motion_asset);
+        return motion_asset;
     }
 
     void AnimationComponent::crossfade(const AnimationPose& src_pose, const AnimationPose& target_pose, float alpha, AnimationPose& out_pose)
@@ -544,7 +567,7 @@ namespace Piccolo
 		parameter_update(delta_time);
 
         //region 暂时的方法 更新一下播放进度
-        auto cur_clip = m_animation_fsm.getCurrentClipBase(m_animation_res);
+        auto cur_clip = resolveMotionAsset(m_animation_fsm.getCurrentClipPath());
 		auto cur_node = m_animation_fsm.getCurrentNode();
         if (!cur_clip)
             return;
@@ -601,8 +624,12 @@ namespace Piccolo
 
         // 拿到当前的Clip 根据ratio获取clip的pose并和当前pose做blend
         AnimationPose target_pose;
-        auto clip = m_animation_fsm.getCurrentClipBase(m_animation_res);
-        evaluateStatePose(clip, m_ratio, target_pose);
+        auto target_clip = resolveMotionAsset(m_animation_fsm.getCurrentClipPath());
+        if (!target_clip)
+        {
+            return;
+        }
+        evaluateStatePose(target_clip, m_ratio, target_pose);
 
 
         //Cross fade
@@ -678,7 +705,7 @@ namespace Piccolo
         info.m_valid              = true;
         info.m_state_id           = current_node.state_id;
         info.m_state_name         = current_node.state_name;
-        info.m_clip_name          = current_node.clip_name;
+        info.m_clip_path          = current_node.clip_path;
         info.m_loop               = current_node.loop;
         info.m_playback_ratio     = m_ratio;
         info.m_transition_active  = m_transition_active;

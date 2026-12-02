@@ -10,6 +10,8 @@
 
 namespace Piccolo
 {
+    inline constexpr const char* kEditorAssetPathDragPayload = "PICCOLO_ASSET_PATH";
+
     struct AnimationFSMEditorParameter
     {
         std::string   m_name;
@@ -21,7 +23,7 @@ namespace Piccolo
     {
         int         m_state_id {0};
         std::string m_state_name;
-        std::string m_clip_name;
+        std::string m_clip_path;
         bool        m_loop {true};
         float       m_editor_x {0.0f};
         float       m_editor_y {0.0f};

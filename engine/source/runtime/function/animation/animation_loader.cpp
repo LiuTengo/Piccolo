@@ -71,11 +71,24 @@ namespace Piccolo
         }
     } // namespace
 
-    std::shared_ptr<Piccolo::AnimationClip> AnimationLoader::loadAnimationClipData(std::string animation_clip_url)
+    std::shared_ptr<Piccolo::AnimationAsset> AnimationLoader::loadAnimationAsset(std::string animation_clip_url)
     {
         AnimationAsset animation_clip;
-        g_runtime_global_context.m_asset_manager->loadAsset(animation_clip_url, animation_clip);
-        return std::make_shared<Piccolo::AnimationClip>(animation_clip.clip_data);
+        if (!g_runtime_global_context.m_asset_manager->loadAsset(animation_clip_url, animation_clip))
+        {
+            return {};
+        }
+        return std::make_shared<Piccolo::AnimationAsset>(animation_clip);
+    }
+
+    std::shared_ptr<Piccolo::AnimationClip> AnimationLoader::loadAnimationClipData(std::string animation_clip_url)
+    {
+        const std::shared_ptr<AnimationAsset> animation_asset = loadAnimationAsset(animation_clip_url);
+        if (!animation_asset)
+        {
+            return {};
+        }
+        return std::make_shared<Piccolo::AnimationClip>(animation_asset->clip_data);
     }
 
     std::shared_ptr<Piccolo::SkeletonData> AnimationLoader::loadSkeletonData(std::string skeleton_data_url)
